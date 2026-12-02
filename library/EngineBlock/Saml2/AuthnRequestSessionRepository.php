@@ -16,6 +16,7 @@
  * limitations under the License.
  */
 
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Exception\SessionNotFoundException;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -41,7 +42,7 @@ class EngineBlock_Saml2_AuthnRequestSessionRepository
 
     private const string SESSION_KEY_PENDING = 'SAMLRequestPending';
 
-    public const int REQUEST_LIFETIME_SECONDS = 300;
+    public const int REQUEST_LIFETIME_SECONDS = 1800;
 
     /**
      * @var RequestStack
@@ -50,7 +51,8 @@ class EngineBlock_Saml2_AuthnRequestSessionRepository
 
     public function __construct(
         RequestStack $requestStack,
-        private readonly int $requestLifetimeSeconds = self::REQUEST_LIFETIME_SECONDS
+        private readonly int $requestLifetimeSeconds = self::REQUEST_LIFETIME_SECONDS,
+        private readonly ?LoggerInterface $logger = null
     ) {
         if ($requestLifetimeSeconds <= 0) {
             throw new InvalidArgumentException('saml_request_lifetime_seconds must be a positive integer');
@@ -253,10 +255,29 @@ class EngineBlock_Saml2_AuthnRequestSessionRepository
 
         $pending = $session->get(self::SESSION_KEY_PENDING, []);
         $context = $pending[$requestId] ?? null;
-        if (!is_array($context) || !is_int($context['issuedAt'] ?? null)
-            || $now - $context['issuedAt'] >= $this->requestLifetimeSeconds
-            || $context['issuedAt'] > $now + 60
-        ) {
+        if (!is_array($context) || !is_int($context['issuedAt'] ?? null)) {
+            throw new EngineBlock_Corto_Module_Services_SessionLostException(
+                'The authentication request is no longer pending'
+            );
+        }
+
+        $elapsedSeconds = $now - $context['issuedAt'];
+        if ($elapsedSeconds >= $this->requestLifetimeSeconds) {
+            $this->logger?->notice(
+                'Pending authentication request expired before IdP response arrived',
+                [
+                    'request_id' => $requestId,
+                    'identity_provider' => $context['identityProvider'] ?? null,
+                    'elapsed_seconds' => $elapsedSeconds,
+                    'lifetime_seconds' => $this->requestLifetimeSeconds,
+                ]
+            );
+            throw new EngineBlock_Corto_Module_Services_SessionLostException(
+                'The authentication request has expired'
+            );
+        }
+
+        if ($context['issuedAt'] > $now + 60) {
             throw new EngineBlock_Corto_Module_Services_SessionLostException(
                 'The authentication request is no longer pending or has expired'
             );

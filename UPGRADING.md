@@ -21,7 +21,8 @@ who are in the middle of a login during the upgrade must restart it.
   Manage settings to RSA-SHA2. Redirect verification and outgoing signing require RSA-SHA256, RSA-SHA384 or RSA-SHA512.
 - Signed AuthnRequests require a `Destination`. If supplied, it must exactly match the configured base or routed SSO URL.
 - Outgoing authentication requests accept one response from the intended IdP at the intended ACS. They expire after
-  300 seconds by default. Set `saml_request_lifetime_seconds` to a positive value to change the limit.
+  1800 seconds (30 minutes) by default; expiry rejections are logged separately (`Pending authentication request expired
+  before IdP response arrived`). Set `saml_request_lifetime_seconds` to a positive value to change the limit.
 - Every `RequesterID` in an AuthnRequest must be an absolute URI. A malformed value now rejects the request.
   An unknown but well-formed `RequesterID` is still ignored for WAYF scoping.
 - Metadata pushes require absolute URIs for MFA methods, `defaultRAC` and Stepup LoAs. The

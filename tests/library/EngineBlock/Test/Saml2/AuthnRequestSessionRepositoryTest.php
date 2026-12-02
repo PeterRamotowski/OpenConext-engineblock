@@ -18,6 +18,7 @@
 
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Exception\SessionNotFoundException;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -303,7 +304,7 @@ class EngineBlock_Test_Saml2_AuthnRequestSessionRepositoryTest extends TestCase
     public static function invalidPendingRequestProvider(): array
     {
         return [
-            'expired at boundary' => ['https://idp', 'https://engine/acs', 1300, EngineBlock_Corto_Module_Services_SessionLostException::class],
+            'expired at boundary' => ['https://idp', 'https://engine/acs', 2800, EngineBlock_Corto_Module_Services_SessionLostException::class],
             'future request' => ['https://idp', 'https://engine/acs', 939, EngineBlock_Corto_Module_Services_SessionLostException::class],
             'another IdP' => ['https://other-idp', 'https://engine/acs', 1001, EngineBlock_Corto_Module_Bindings_VerificationException::class],
             'another ACS' => ['https://idp', 'https://engine/stepup', 1001, EngineBlock_Corto_Module_Bindings_VerificationException::class],
@@ -317,7 +318,7 @@ class EngineBlock_Test_Saml2_AuthnRequestSessionRepositoryTest extends TestCase
             $this->repo->consumePendingRequest('_idp', 'https://other-idp', 'https://engine/acs', 1001);
             $this->fail('A response from a different IdP must be rejected');
         } catch (EngineBlock_Corto_Module_Bindings_VerificationException) {
-            $this->repo->consumePendingRequest('_idp', 'https://idp', 'https://engine/acs', 1299);
+            $this->repo->consumePendingRequest('_idp', 'https://idp', 'https://engine/acs', 2799);
             $this->assertSame('_sp', $this->repo->findLinkedRequestId('_idp'));
         }
     }
@@ -338,11 +339,54 @@ class EngineBlock_Test_Saml2_AuthnRequestSessionRepositoryTest extends TestCase
     public function test_linking_prunes_expired_pending_requests_and_keeps_their_sp_links(): void
     {
         $this->linkPendingRequest('_expired');
-        $this->linkPendingRequest('_recent', 1299);
-        $this->linkPendingRequest('_new', 1300);
+        $this->linkPendingRequest('_recent', 2799);
+        $this->linkPendingRequest('_new', 2800);
 
         $this->assertSame(['_recent', '_new'], array_keys($this->session->get('SAMLRequestPending')));
         $this->assertSame('_sp', $this->repo->findLinkedRequestId('_expired'));
+    }
+
+    public function test_expired_pending_request_is_logged_separately(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('notice')
+            ->with(
+                'Pending authentication request expired before IdP response arrived',
+                [
+                    'request_id' => '_idp',
+                    'identity_provider' => 'https://idp',
+                    'elapsed_seconds' => 1805,
+                    'lifetime_seconds' => 1800,
+                ]
+            );
+
+        $this->repo = new EngineBlock_Saml2_AuthnRequestSessionRepository(
+            $this->requestStack,
+            EngineBlock_Saml2_AuthnRequestSessionRepository::REQUEST_LIFETIME_SECONDS,
+            $logger
+        );
+        $this->linkPendingRequest();
+
+        $this->expectException(EngineBlock_Corto_Module_Services_SessionLostException::class);
+        $this->expectExceptionMessage('The authentication request has expired');
+        $this->repo->consumePendingRequest('_idp', 'https://idp', 'https://engine/acs', 2805);
+    }
+
+    public function test_missing_pending_request_does_not_log_expiry(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('notice');
+
+        $this->repo = new EngineBlock_Saml2_AuthnRequestSessionRepository(
+            $this->requestStack,
+            EngineBlock_Saml2_AuthnRequestSessionRepository::REQUEST_LIFETIME_SECONDS,
+            $logger
+        );
+
+        $this->expectException(EngineBlock_Corto_Module_Services_SessionLostException::class);
+        $this->expectExceptionMessage('The authentication request is no longer pending');
+        $this->repo->consumePendingRequest('_missing', 'https://idp', 'https://engine/acs', 1001);
     }
 
     private function linkPendingRequest(string $id = '_idp', int $issueInstant = 1000): void
