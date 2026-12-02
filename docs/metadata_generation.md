@@ -95,7 +95,7 @@ towards the Stepup IdP (if used) and for SPs that do not specify a specific key 
 sign on location.
 
 Each key either uses a local private key file or the Private Key Agent (`backend: agent`, see
-`config/packages/parameters.yml.dist`). Both kinds can be mixed and rolled over in the same way; only the "default"
+[Private Key Agent](private_key_agent.md)). Both kinds can be mixed and rolled over in the same way; only the "default"
 key decrypts assertions received from IdPs, so replacing it is a coordinated change.
 
 Engineblock does *not* currently have support for the classic key rollover scenario where multiple
