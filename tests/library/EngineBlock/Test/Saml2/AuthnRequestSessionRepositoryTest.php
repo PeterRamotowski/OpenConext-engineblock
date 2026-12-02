@@ -278,6 +278,37 @@ class EngineBlock_Test_Saml2_AuthnRequestSessionRepositoryTest extends TestCase
         $this->repo->findRequestById('_old');
     }
 
+    public function test_linked_request_survives_session_serialization(): void
+    {
+        $spRequest = $this->makeRequest('_sp-request-A', 'https://sp-a');
+        $this->repo->link($this->makeRequest('_idp-request-B'), $spRequest);
+
+        $this->session->replace(unserialize(serialize($this->session->all())));
+
+        $restored = $this->repo->findLinkedRequest('_idp-request-B');
+        $this->assertNotSame($spRequest, $restored);
+        $this->assertSame('_sp-request-A', $restored->getId());
+        $this->assertSame('https://sp-a', $restored->getIssuerValue());
+    }
+
+    public function test_linked_request_stored_by_another_release_restarts_the_flow(): void
+    {
+        $class = EngineBlock_Saml2_AuthnRequestAnnotationDecorator::class;
+        $legacy = unserialize(sprintf('O:%d:"%s"%s', strlen($class), $class, substr(serialize(['keyId' => null]), 1)));
+        $this->session->set('SAMLRequestLinkedRequests', ['_old' => $legacy]);
+
+        $this->expectException(EngineBlock_Corto_Module_Services_SessionLostException::class);
+        $this->repo->findLinkedRequest('_old');
+    }
+
+    public function test_linked_request_of_an_unknown_class_restarts_the_flow(): void
+    {
+        $this->session->set('SAMLRequestLinkedRequests', ['_old' => unserialize('O:21:"SAML2_Removed_Message":0:{}')]);
+
+        $this->expectException(EngineBlock_Corto_Module_Services_SessionLostException::class);
+        $this->repo->findLinkedRequest('_old');
+    }
+
     public function test_pending_request_is_consumed_once_and_its_sp_link_remains(): void
     {
         $this->linkPendingRequest();
