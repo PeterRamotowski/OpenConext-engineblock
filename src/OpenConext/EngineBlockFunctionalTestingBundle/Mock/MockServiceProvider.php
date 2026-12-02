@@ -148,6 +148,11 @@ class MockServiceProvider extends AbstractMockEntityRole
         $this->authnRequest->setIsPassive(true);
     }
 
+    public function setAuthnRequestId(string $id): void
+    {
+        $this->authnRequest->setId($id);
+    }
+
     /**
      * @param string $idpEntityId
      */

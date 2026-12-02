@@ -86,6 +86,12 @@ class AuthnRequest
         return $this->request->getId();
     }
 
+    public function setId(string $id): self
+    {
+        $this->request->setId($id);
+        return $this;
+    }
+
     public function getIssuerValue(): ?string
     {
         return $this->request->getIssuerValue();

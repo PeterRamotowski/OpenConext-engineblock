@@ -295,16 +295,34 @@ class EngineBlock_Corto_Module_Bindings extends EngineBlock_Corto_Module_Abstrac
         $this->_checkIssueInstant(Saml2Value::timestamp($sspRequest->getIssueInstant()), 'SP', $issuer);
         $this->assertRequestDestination($receivedRequest->getDestination(), $isSigned, $idpHash);
 
+        $ebRequest = new EngineBlock_Saml2_AuthnRequestAnnotationDecorator($sspRequest, $relayState);
+        if ($isSigned) {
+            $ebRequest->setWasSigned();
+        }
+
+        // Consent and processing state are keyed on the request ID, so another SP may not reuse it in this session.
+        // Checked on the verified request, so the Issuer and RequesterIDs compared are the ones a signature covers.
+        try {
+            $application->getDiContainer()
+                ->getAuthnRequestSessionRepository()
+                ->assertRequestIdNotUsedByOtherIssuer($ebRequest);
+        } catch (EngineBlock_Corto_Module_Bindings_Exception $exception) {
+            $this->_logger->warning(
+                'Rejected AuthnRequest: its ID is already in use in this session by another Service Provider',
+                [
+                    'request_id' => $ebRequest->getId(),
+                    'issuer' => $issuer,
+                    'requester_ids' => $ebRequest->getRequesterIds(),
+                ]
+            );
+            throw $exception;
+        }
+
         $application->getDiContainerRuntime()->feedbackStateHelper->startNewFlow(
             $receivedRequest->getRequestId(),
             $issuer
         );
         $requestAttributes?->remove(FeedbackStateHelperInterface::CLAIMED_SERVICE_PROVIDER_ATTRIBUTE);
-
-        $ebRequest = new EngineBlock_Saml2_AuthnRequestAnnotationDecorator($sspRequest, $relayState);
-        if ($isSigned) {
-            $ebRequest->setWasSigned();
-        }
 
         $this->_annotateRequestWithKeyId($ebRequest);
 
