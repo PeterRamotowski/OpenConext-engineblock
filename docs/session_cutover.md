@@ -52,6 +52,9 @@ EngineBlock does not attempt to convert state written by another release.
 
 ## Rollback
 
+Roll back to 7.3.1, the release this upgrade starts from. Earlier releases lack the security fix for
+GHSA-753q-m5jf-v3m2.
+
 The previous release always uses the cookie name `main`, so for a rollback only the storage can be separated.
 
 1. Before switching traffic back, purge the session storage (for example empty the PHP session save path or flush the

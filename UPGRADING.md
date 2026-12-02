@@ -5,9 +5,8 @@
 EngineBlock now uses saml2 v7 for its SAML messages. Session state written by earlier releases cannot be used: users
 who are in the middle of a login during the upgrade must restart it.
 
-- **Release blocker.** Replace the pinned Stepup SAML bundle fork with an official OpenConext release that supports
-  SAML2 v7, and remove the fork repository from Composer. Upgrade the pinned SAML2 release candidate to a validated
-  stable 7.x release that includes the typed attribute value fixes, then remove the local patch.
+- Upgrade from 7.3.1, and roll back to 7.3.1 if needed. Earlier releases lack the security fix for
+  GHSA-753q-m5jf-v3m2, so rolling back past 7.3.1 reintroduces it.
 - Add `session_cookie_name` to `parameters.yaml`, suggested value: `engineblock_session_v7`. Earlier releases used the
   fixed cookie name `main`.
 - The upgrade, a rollback and every roll forward require separate or purged session storage. The upgrade and every
@@ -15,8 +14,8 @@ who are in the middle of a login during the upgrade must restart it.
   EngineBlock can check it, so a new cookie name alone does not keep releases apart. See
   [docs/session_cutover.md](docs/session_cutover.md).
 - **Attribute manipulations in Manage:** manipulations are evaluated on every login for that SP or IdP, so an error
-  fails all logins through that entity. Migrate affected manipulations **before** deploying so they work on both the
-  previous and new release (required for blue/green deployments and rollbacks). The following constructions break:
+  fails all logins through that entity. Migrate affected manipulations **before** deploying so they work on both 7.3.1
+  and this release (required for blue/green deployments and rollbacks). The following constructions break:
   1. Any `\SAML2\…` class or constant (`saml2` 4.x is removed), e.g. `new \SAML2\XML\saml\NameID()` or
      `\SAML2\Constants::NAMEID_*`.
   2. These methods no longer exist on `$responseObj` and `$requestObj`: `toUnsignedXML`, `toSignedXML`,
@@ -32,7 +31,7 @@ who are in the middle of a login during the upgrade must restart it.
   4. **Silent change:** `$requestObj->getDestination()` now returns the full URL
      (`https://…/authentication/idp/single-sign-on`) instead of only the path.
 
-  Dual-compatible replacements (work on both the previous and new release):
+  Dual-compatible replacements (work on both 7.3.1 and this release):
   - Override `CustomNameId` using an array with both `Value` and `Format`:
     `$response['__']['CustomNameId'] = ['Value' => '…', 'Format' => '…'];`
   - Read issuer and other message fields from the `$response` array instead of from returned `saml2` objects.
@@ -40,8 +39,10 @@ who are in the middle of a login during the upgrade must restart it.
   - Use `parse_url($requestObj->getDestination(), PHP_URL_PATH)` where code expects only the path.
   - Where a manipulation must still use an object returned by a wrapper getter, check which API it has, e.g.
     `method_exists($nameId, 'getContent') ? $nameId->getContent()->getValue() : $nameId->getValue()`.
-- EngineBlock verifies every AuthnRequest signature and rejects RSA-SHA1 by default. Move affected partners and
-  Manage settings to RSA-SHA2. Redirect verification and outgoing signing require RSA-SHA256, RSA-SHA384 or RSA-SHA512.
+- **Signatures and RSA-SHA1:** EngineBlock verifies every signed AuthnRequest (including voluntary signatures) and
+  rejects RSA-SHA1 everywhere: incoming AuthnRequests, incoming IdP Responses and Assertions, and outgoing signing for
+  entities configured with `metadata:coin:signature_method` set to RSA-SHA1. Redirect verification and outgoing signing
+  require RSA-SHA256, RSA-SHA384 or RSA-SHA512. Move affected partners and Manage settings to RSA-SHA2.
 - Signed AuthnRequests require a `Destination`. If supplied, it must exactly match the configured base or routed SSO URL.
 - Outgoing authentication requests accept one response from the intended IdP at the intended ACS. They expire after
   1800 seconds (30 minutes) by default; expiry rejections are logged separately (`Pending authentication request expired
@@ -58,6 +59,25 @@ who are in the middle of a login during the upgrade must restart it.
   `private_key_agent` only; `surfnet_saml.hosted` and `surfnet_saml.private_key_agent` must not be set.
 - Optional: EngineBlock signing keys and the `default` decryption key can be held by a Private Key Agent instead of a
   local `privateFile`. See [docs/private_key_agent.md](docs/private_key_agent.md).
+
+### Pre-upgrade inventory
+
+Before upgrading, you can identify affected entities in your current deployment:
+
+- **SPs signing AuthnRequests (and their signature algorithm):** search EngineBlock logs for
+  `Received signed AuthnRequest from Issuer "…" with signature method algorithm "…"`.
+- **Entities configured with RSA-SHA1 outgoing signing:**
+  ```sql
+  SELECT type, entity_id
+  FROM sso_provider_roles_eb5
+  WHERE coins LIKE '%xmldsig#rsa-sha1%';
+  ```
+- **Entities with attribute manipulations to review for breaking constructions:**
+  ```sql
+  SELECT type, entity_id, manipulation
+  FROM sso_provider_roles_eb5
+  WHERE manipulation IS NOT NULL AND TRIM(manipulation) != '';
+  ```
 
 ## 7.3.0
 
