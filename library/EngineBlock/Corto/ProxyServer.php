@@ -489,7 +489,7 @@ class EngineBlock_Corto_ProxyServer
         try {
             $classRef = SAMLAnyURIValue::fromString($classRef)->getValue();
         } catch (ProtocolViolationException $exception) {
-            throw new EngineBlock_Corto_Exception_InvalidMfaAuthnContextClassRef(
+            throw new EngineBlock_Corto_ProxyServer_Exception(
                 sprintf(
                     'Invalid configured AuthnContextClassRef for IdP "%s" and SP "%s": expected an absolute URI',
                     $identityProvider->entityId,

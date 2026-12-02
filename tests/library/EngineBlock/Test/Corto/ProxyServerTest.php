@@ -197,7 +197,7 @@ class EngineBlock_Test_Corto_ProxyServerTest extends TestCase
         $proxyServer->setRepository(new InMemoryMetadataRepository([$idp], [new ServiceProvider($spEntityId)]));
         $request = EngineBlock_Test_Saml2_MessageFixtures::annotatedAuthnRequest(['issuer' => $spEntityId]);
 
-        $this->expectException(EngineBlock_Corto_Exception_InvalidMfaAuthnContextClassRef::class);
+        $this->expectException(EngineBlock_Corto_ProxyServer_Exception::class);
         $this->expectExceptionMessage('expected an absolute URI');
 
         $proxyServer->sendAuthenticationRequest($request, $idp->entityId);
