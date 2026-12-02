@@ -14,9 +14,32 @@ who are in the middle of a login during the upgrade must restart it.
   roll forward also require a fresh cookie name; a rollback keeps `main`. PHP deserializes session data before
   EngineBlock can check it, so a new cookie name alone does not keep releases apart. See
   [docs/session_cutover.md](docs/session_cutover.md).
-- In Manage, migrate IdP and SP attribute manipulations that use `SAML2\` classes or setters on `getAssertion()`.
-  Use `$responseObj` setters and assign `\OpenConext\EngineBlock\Saml2\Message\Saml2Value::nameId($value, $format)`
-  to `$response['__']['CustomNameId']` for NameID overrides. `$requestObj->getDestination()` now returns the full URL.
+- **Attribute manipulations in Manage:** manipulations are evaluated on every login for that SP or IdP, so an error
+  fails all logins through that entity. Migrate affected manipulations **before** deploying so they work on both the
+  previous and new release (required for blue/green deployments and rollbacks). The following constructions break:
+  1. Any `\SAML2\…` class or constant (`saml2` 4.x is removed), e.g. `new \SAML2\XML\saml\NameID()` or
+     `\SAML2\Constants::NAMEID_*`.
+  2. These methods no longer exist on `$responseObj` and `$requestObj`: `toUnsignedXML`, `toSignedXML`,
+     `addExtension`, `validate`, `addValidator`, `getCertificates`/`setCertificates`,
+     `getSignatureKey`/`setSignatureKey` and `isMessageConstructedWithSignature`. On `$requestObj`, these no longer
+     exist either: `getAudiences`/`setAudiences`, `setProviderName`, `setAssertionConsumerServiceIndex`,
+     `setAttributeConsumingServiceIndex`, `getSubjectConfirmation`/`setSubjectConfirmation` and
+     `encryptNameId`/`decryptNameId`.
+  3. Objects returned by wrapper getters (`$responseObj->getAssertion()`, `getIssuer()`, `getNameId()`) are now
+     read-only `saml2` v7 objects with a different API: `Assertion` has no setters and no `getAttributes()` /
+     `getNotOnOrAfter()`, `getIssuer()->getValue()` / `getNameId()->getValue()` changed to `getContent()->getValue()`,
+     and `getFormat()` returns a value object instead of a string.
+  4. **Silent change:** `$requestObj->getDestination()` now returns the full URL
+     (`https://…/authentication/idp/single-sign-on`) instead of only the path.
+
+  Dual-compatible replacements (work on both the previous and new release):
+  - Override `CustomNameId` using an array with both `Value` and `Format`:
+    `$response['__']['CustomNameId'] = ['Value' => '…', 'Format' => '…'];`
+  - Read issuer and other message fields from the `$response` array instead of from returned `saml2` objects.
+  - Use string literals (e.g. `'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'`) instead of `\SAML2\Constants`.
+  - Use `parse_url($requestObj->getDestination(), PHP_URL_PATH)` where code expects only the path.
+  - Where a manipulation must still use an object returned by a wrapper getter, check which API it has, e.g.
+    `method_exists($nameId, 'getContent') ? $nameId->getContent()->getValue() : $nameId->getValue()`.
 - EngineBlock verifies every AuthnRequest signature and rejects RSA-SHA1 by default. Move affected partners and
   Manage settings to RSA-SHA2. Redirect verification and outgoing signing require RSA-SHA256, RSA-SHA384 or RSA-SHA512.
 - Signed AuthnRequests require a `Destination`. If supplied, it must exactly match the configured base or routed SSO URL.
